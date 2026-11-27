@@ -53,3 +53,10 @@ CONFIG_ENABLE_EXTENDED_DISCOVERY=y
 
 # WiFi auto-reconnect after connection loss or failed initial connect
 CONFIG_ESP_WIFI_STA_RECONNECT=y
+
+# Task WDT - panic instead of silent reset so stack trace is visible on hang
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# Coredump - save to the coredump flash partition for post-mortem analysis
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y

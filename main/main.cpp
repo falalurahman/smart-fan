@@ -1,6 +1,9 @@
 #include <Arduino.h>
 #include <Matter.h>
 #include <MatterMultiSpeedFan.h>
+#ifdef LED_STATUS_PIN
+#include <Adafruit_NeoPixel.h>
+#endif
 #if CONFIG_ENABLE_MATTER_OVER_WIFI
 #include <WiFi.h>
 #elif CONFIG_ENABLE_MATTER_OVER_THREAD
@@ -21,6 +24,12 @@ enum CommissioningState {
 
 CommissioningState commissioningState = COMMISSIONING_NOT_STARTED;
 unsigned long lastCommissioningMessageTime = 0;
+
+#ifdef LED_STATUS_PIN
+Adafruit_NeoPixel statusLed(1, LED_STATUS_PIN, NEO_GRB + NEO_KHZ800);
+unsigned long lastLedToggleTime = 0;
+bool ledIsOn = false;
+#endif
 
 
 
@@ -120,8 +129,6 @@ void printStatusPeriodically() {
 /*
   Handle Decommissioning when the button is kept pressed for a defined time
 */
-uint32_t bootButtonPressTimestamp = 0;
-bool bootButtonState = false;
 uint32_t decommButtonPressTimestamp = 0;
 bool decommButtonState = false;
 const uint32_t decommissioningTimeout = 5000;  // keep either button pressed for 5s to decommission
@@ -133,18 +140,6 @@ void triggerDecommission() {
 }
 
 void handleDecommission() {
-  // --- BOOT button (GPIO 9, active LOW) ---
-  if (digitalRead(BOOT_BUTTON_PIN) == LOW && !bootButtonState) {
-    bootButtonPressTimestamp = millis();
-    bootButtonState = true;
-  }
-  if (digitalRead(BOOT_BUTTON_PIN) == HIGH) {
-    bootButtonState = false;
-  }
-  if (bootButtonState && (millis() - bootButtonPressTimestamp > decommissioningTimeout)) {
-    triggerDecommission();
-    bootButtonPressTimestamp = millis();
-  }
 
   // --- Decommission button (GPIO 5, active LOW) ---
   if (digitalRead(DECOMMISSION_BUTTON_PIN) == LOW && !decommButtonState) {
@@ -409,13 +404,43 @@ void pulseFanSpeedControl() {
   }
 }
 
+#ifdef LED_STATUS_PIN
+void updateStatusLED() {
+  uint32_t colour = 0;
+  unsigned long blinkInterval = 500;
+
+  switch (commissioningState) {
+    case COMMISSIONING_NOT_STARTED:
+      colour = statusLed.Color(255, 0, 0);    // RED
+      break;
+    case COMMISSIONING_WAITING:
+      colour = statusLed.Color(255, 150, 0);  // YELLOW
+      break;
+    case COMMISSIONING_RECONNECTING:
+      colour = statusLed.Color(0, 0, 255);    // BLUE
+      blinkInterval = 300;
+      break;
+    case COMMISSIONING_JUST_COMPLETED:
+    case COMMISSIONING_DONE:
+      colour = statusLed.Color(0, 255, 0);    // GREEN
+      break;
+  }
+
+  if (millis() - lastLedToggleTime >= blinkInterval) {
+    lastLedToggleTime = millis();
+    ledIsOn = !ledIsOn;
+    statusLed.setPixelColor(0, ledIsOn ? colour : 0);
+    statusLed.show();
+  }
+}
+#endif
+
 void setup() {
   // Create mutex for thread safety
   fanSpeedMutex = xSemaphoreCreateMutex();
   fanOscillationMutex = xSemaphoreCreateMutex();
 
   // Initialize decommission buttons (both active LOW with pull-up)
-  pinMode(BOOT_BUTTON_PIN, INPUT_PULLUP);
   pinMode(DECOMMISSION_BUTTON_PIN, INPUT_PULLUP);
   // Initialize the FAN GPIO and Matter End Point
   pinMode(FAN_SPEED_CONTROL_PIN, OUTPUT);
@@ -432,6 +457,21 @@ void setup() {
   pinMode(FAN_OSCILLATION_INPUT_PIN, INPUT_PULLUP);
 
   Serial.begin(115200);
+
+#ifdef LED_STATUS_PIN
+  statusLed.begin();
+  statusLed.setBrightness(50);
+  statusLed.clear();
+  statusLed.show();
+#endif
+
+  // Wait up to 10 seconds for USB CDC host (serial monitor) to open the port.
+  // On HWCDC (ESP32-H2), Serial output is silently dropped if no host has opened the port yet.
+  // This avoids needing to press RST after plugging in USB.
+  uint32_t serialWaitStart = millis();
+  while (!Serial && (millis() - serialWaitStart < 10000)) {
+    delay(10);
+  }
 
   // Print network interface configuration
   #if CONFIG_ENABLE_MATTER_OVER_WIFI
@@ -482,8 +522,11 @@ void loop() {
   // Non-blocking commissioning handler
   handleCommissioning();
 
-  // Only run these functions when commissioned
-  if (commissioningState == COMMISSIONING_DONE) {
+  // Run hardware control during reconnection and normal operation.
+  // COMMISSIONING_RECONNECTING can last tens of seconds on cold boot (Thread
+  // rejoining the network) — the fan must remain responsive during that time.
+  // updateAccessory() is deferred to COMMISSIONING_JUST_COMPLETED (after Thread attaches).
+  if (commissioningState == COMMISSIONING_DONE || commissioningState == COMMISSIONING_RECONNECTING) {
     pulseFanSpeedControl();
     syncFanSpeedBasedOnExternalInputs();
 
@@ -491,7 +534,11 @@ void loop() {
     syncOscillationBasedOnExternalInput();
 
     handleDecommission();
-    
+
     printStatusPeriodically();
   }
+
+#ifdef LED_STATUS_PIN
+  updateStatusLED();
+#endif
 }
