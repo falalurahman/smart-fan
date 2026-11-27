@@ -1,0 +1,8 @@
+{
+  "name": "MatterLogic",
+  "version": "1.0.0",
+  "description": "Hardware-independent fan logic (pure C++17), e.g. FanLogic. Compiles on the host so it can be unit-tested with `pio test -e native`.",
+  "keywords": ["matter", "fan", "logic", "testable"],
+  "frameworks": "*",
+  "platforms": "*"
+}

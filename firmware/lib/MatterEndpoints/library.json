@@ -1,0 +1,8 @@
+{
+  "name": "MatterEndpoints",
+  "version": "1.0.0",
+  "description": "Matter node lifecycle (MatterInit) and the multi-speed fan endpoint (MatterMultiSpeedFan), built directly on the esp_matter SDK and Arduino's MatterEndPoint base class. No Matter.h / ArduinoMatter, so no patched framework files are needed.",
+  "keywords": ["matter", "esp32", "fan", "thread", "wifi"],
+  "frameworks": ["arduino", "espidf"],
+  "platforms": ["espressif32"]
+}
